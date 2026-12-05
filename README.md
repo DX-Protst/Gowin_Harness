@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Gowin
 
 **English** | [简体中文](README.zh-CN.md)
@@ -433,3 +434,6 @@ Issues and pull requests are welcome. Please run `go vet ./...` and
 ## License
 
 [MIT](LICENSE)
+=======
+# Gowin_Harness
+>>>>>>> 039ec903cda03b386c4fdbe07e05956474fb5d13
