@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Gowin
 
 **English** | [简体中文](README.zh-CN.md)
@@ -45,7 +44,7 @@ embedded web GUI with **zero third-party dependencies**.
 
 ## What is Gowin?
 
-Gowin is a **local-first AI agent harness**. It runs a small Go server on your
+Gowin is a **local-first AI agent workbench**. It runs a small Go server on your
 machine (`127.0.0.1:8787`) and serves a browser UI. You bring your own API key
 for any OpenAI-compatible or Anthropic model; Gowin gives the model hands:
 
@@ -434,6 +433,3 @@ Issues and pull requests are welcome. Please run `go vet ./...` and
 ## License
 
 [MIT](LICENSE)
-=======
-# Gowin_Harness
->>>>>>> 039ec903cda03b386c4fdbe07e05956474fb5d13

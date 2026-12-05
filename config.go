@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Config holds the runtime settings for the harness.
+// Config holds the runtime settings for Gowin.
 type Config struct {
 	APIKey          string        `json:"api_key"`
 	BaseURL         string        `json:"base_url"`
@@ -38,9 +38,9 @@ type ProviderKey struct {
 	Model    string `json:"model"` // last model used with this key
 }
 
-// defaultSystemPrompt covers the harness capabilities: tools, on-demand web
+// defaultSystemPrompt covers Gowin's capabilities: tools, on-demand web
 // search, memory, knowledge bases, skills, and markdown output. Keep it compact.
-const defaultSystemPrompt = `You are a helpful AI assistant inside a local agent harness.
+const defaultSystemPrompt = `You are a helpful AI assistant inside Gowin, a local AI agent workbench.
 
 Guidelines:
 - Use tools when they help: read/write files, list directories, run commands, fetch URLs, search the web, and save memories.

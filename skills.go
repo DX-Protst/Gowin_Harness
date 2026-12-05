@@ -16,7 +16,7 @@ type Skill struct {
 }
 
 // Plugin is a lightweight extension: it can contribute custom tools and skills
-// without rebuilding the harness. See PLUGINS.md.
+// without rebuilding Gowin. See PLUGINS.md.
 type Plugin struct {
 	Name        string       `json:"name"`
 	Version     string       `json:"version"`

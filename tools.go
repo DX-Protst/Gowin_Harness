@@ -28,7 +28,7 @@ func decodeWindowsOutput(b []byte) string {
 // Generous enough to read large files into a million-token context.
 const maxToolOutput = 1 * 1024 * 1024
 
-// builtinTools defines the native tool set every harness needs.
+// builtinTools defines Gowin's native tool set.
 // web_search is exposed only when searchEnabled is true.
 func builtinTools(searchEnabled bool) []Tool {
 	tools := []Tool{

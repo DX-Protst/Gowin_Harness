@@ -1,6 +1,6 @@
 # Gowin 鈥?Plugin & Skill Specification
 
-The harness is extended without rebuilding it, through three lightweight
+Gowin is extended without rebuilding it, through three lightweight
 mechanisms. Everything is plain JSON/Markdown in the working directory.
 
 | Mechanism | Where | What it adds |
@@ -117,7 +117,7 @@ removes its tools and skills immediately; no restart needed.
 1. Create `plugins/<your-plugin>/plugin.json` with the manifest above.
 2. (Optional) keep extra files (scripts, docs) in the plugin directory 鈥?only
    `plugin.json` is read.
-3. Restart the harness (or toggle the plugin off and on) to load it.
+3. Restart Gowin (or toggle the plugin off and on) to load it.
 4. Test the plugin's tools in chat; its skills appear in the `@` autocomplete.
 
 ## Extension points
