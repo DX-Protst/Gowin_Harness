@@ -1,0 +1,30 @@
+# ---- Runtime state (private: may contain API keys and personal data) ----
+gowin.json
+gowin-data.json
+gowin.log
+memory.md
+plugins-state.json
+tools.json
+knowledge/
+skills/
+plugins/
+
+# ---- Local env / secrets ----
+*.key
+.env
+.env.*
+
+# ---- OS / editor noise ----
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.vscode/
+.idea/
+
+# ---- Build output ----
+/tmp-portable
+/gowin
+/gowin.exe
+/gowin-*
