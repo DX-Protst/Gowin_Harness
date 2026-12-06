@@ -144,6 +144,10 @@ func kbImport(root, name, srcPath string) (int, error) {
 		if err != nil {
 			return nil
 		}
+		// Reject traversal outside the source tree (symlinked dirs etc.).
+		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil
+		}
 		dst := filepath.Join(docsDir, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err

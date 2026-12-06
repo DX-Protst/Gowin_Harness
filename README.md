@@ -96,9 +96,16 @@ you start it from. No Node, no Python, no database, no Docker.
 
 **Extensions**
 
-- **Skills** (`@name`): markdown instruction sets, editable from the UI.
-- **Plugins**: bundles of tools + skills with a JSON manifest; enable/disable
-  each installed plugin with a switch. See [PLUGINS.md](PLUGINS.md).
+Two separate extension mechanisms — see [PLUGINS.md](PLUGINS.md) for the full
+distinction:
+
+- **Plugins** — extensions **for Gowin itself**, built by community developers
+  (like DSH plugins). A plugin contributes new tools and/or bundled skills via
+  `plugins/<name>/plugin.json`; each installed plugin has an enable/disable
+  switch in the left **🔌 Plugins** panel.
+- **Skills** (`@name`) — instruction sets **for the AI**, stored in
+  `skills/`. Invoked with `@name` in the composer; managed in the left
+  **🧩 Skills** panel.
 
 **Workflow & UI**
 
@@ -279,10 +286,12 @@ Tool output is capped (1 MB) before it goes back to the model.
 
 ### 5. Skills (`@`)
 
-Skills are markdown instruction sets in `skills/` (a `SKILL.md` with a small
-frontmatter block). Type **`@`** in the composer to autocomplete skill names;
-the selected skill's instructions are injected into the system prompt for that
-turn. Manage skills from the left **🧩 Skills** panel: create, edit, delete.
+Skills are markdown instruction sets **for the AI**, stored in `skills/` (a
+`SKILL.md` with a small frontmatter block). Type **`@`** in the composer to
+autocomplete skill names; the selected skill's instructions are injected into
+the system prompt for that turn. Manage skills from the left **🧩 Skills**
+panel: create, edit, delete. (Skills are *not* Gowin extensions — for that,
+see [Plugins](#10-plugins).)
 
 ### 6. Swarm (`/swarm`)
 
@@ -362,11 +371,15 @@ base`).
 
 ### 10. Plugins
 
-Plugins bundle tools and skills in `plugins/<name>/plugin.json`. Installed
-plugins are listed at the bottom of the left **🧩 Skills** panel with a switch
-to enable/disable each one instantly (state is stored in
-`plugins-state.json`). The full manifest schema, tool schema, and extension
-points are documented in [PLUGINS.md](PLUGINS.md).
+Plugins are extensions **for Gowin itself** — the community-facing extension
+surface, analogous to DeepSeek Harness (DSH) plugins. A plugin lives in
+`plugins/<name>/plugin.json` and can contribute new tools (capabilities the
+model can call) and/or bundled skills.
+
+Installed plugins are listed in the left **🔌 Plugins** panel with a switch to
+enable/disable each one instantly (state is stored in `plugins-state.json`).
+The full manifest schema, tool schema, plugin-vs-skill distinction, and
+extension points are documented in [PLUGINS.md](PLUGINS.md).
 
 ### 11. Branches and history
 
@@ -393,14 +406,16 @@ Everything lives in the folder you start Gowin from:
 
 ## Extension points
 
-- **Custom tools** — JSON tool definitions with shell templates.
-- **Skills** — markdown instructions, `@`-mentioned.
-- **Plugins** — tools + skills in one manifest, toggleable.
+- **Plugins** — extensions for Gowin itself (tools + bundled skills) in one
+  manifest, toggleable; the community-facing surface.
+- **Skills** — markdown instructions for the AI, `@`-mentioned.
+- **Custom tools** — standalone JSON tool definitions with shell templates.
 - **HTTP API** — local JSON endpoints (`/api/config`, `/api/keys`,
   `/api/plugins`, `/api/kb`, `/api/memory`, `/api/conversations`,
   `/api/skills`, `/api/tools`, …).
 
-See [PLUGINS.md](PLUGINS.md) for the schemas.
+See [PLUGINS.md](PLUGINS.md) for the schemas and the plugin-vs-skill
+distinction.
 
 ## Security notes
 

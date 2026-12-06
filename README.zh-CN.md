@@ -76,8 +76,13 @@ Gowin 是一个**本地优先的 AI Agent 运行时**。它在你的机器上启
 
 **扩展能力**
 
-- **技能**（`@名称`）：Markdown 指令集，可在界面中新建/编辑/删除。
-- **插件**：一个 JSON 清单打包工具 + 技能；每个已安装插件带开关，随时启停。详见 [PLUGINS.md](PLUGINS.md)。
+两套彼此独立的扩展机制——区别详见 [PLUGINS.md](PLUGINS.md)：
+
+- **插件**——扩展 **Gowin 本身**，面向社区开发者（类似 DSH 插件）。插件通过
+  `plugins/<名称>/plugin.json` 贡献新工具和/或内置技能；每个已安装插件在左侧
+  **🔌 插件** 面板中带开关，可随时启停。
+- **技能**（`@名称`）——给 **AI** 的指令集，存放在 `skills/`。在输入框用
+  `@名称` 调用；在左侧 **🧩 技能** 面板管理。
 
 **工作流与界面**
 
@@ -241,7 +246,10 @@ go test ./...
 
 ### 5. 技能
 
-技能是 `skills/` 下的 Markdown 指令集（`SKILL.md` 带一小段 frontmatter）。在输入框输入 **`@`** 会自动补全技能名；选中后该技能的指令会注入当轮系统提示词。左侧 **🧩 Skills** 面板可新建、编辑、删除技能。
+技能是给 **AI** 的 Markdown 指令集，存放在 `skills/`（`SKILL.md` 带一小段
+frontmatter）。在输入框输入 **`@`** 会自动补全技能名；选中后该技能的指令会注入
+当轮系统提示词。左侧 **🧩 技能** 面板可新建、编辑、删除技能。（技能不是 Gowin
+的扩展——那属于[插件](#10-插件)。）
 
 ### 6. 蜂群（`/swarm`）
 
@@ -308,7 +316,13 @@ Agent 工作期间再次发送提示词，不会丢失，而是暂存在输入�
 
 ### 10. 插件
 
-插件在 `plugins/<名称>/plugin.json` 中打包工具与技能。已安装插件列在左侧 **🧩 Skills** 面板底部，每个带一个开关，可即时启停（状态保存在 `plugins-state.json`）。清单 schema、工具 schema 与扩展点详见 [PLUGINS.md](PLUGINS.md)。
+插件是扩展 **Gowin 本身** 的机制——面向社区的扩展面，类似 DeepSeek Harness
+（DSH）插件。插件存放在 `plugins/<名称>/plugin.json`，可贡献新工具（模型可调用的
+能力）和/或内置技能。
+
+已安装插件列在左侧 **🔌 插件** 面板，每个带一个开关，可即时启停（状态保存在
+`plugins-state.json`）。清单 schema、工具 schema、插件与技能的区别及扩展点详见
+[PLUGINS.md](PLUGINS.md)。
 
 ### 11. 分支与历史
 
@@ -332,12 +346,12 @@ Agent 工作期间再次发送提示词，不会丢失，而是暂存在输入�
 
 ## 扩展点
 
-- **自定义工具** — Shell 模板形式的 JSON 工具定义；
-- **技能** — Markdown 指令，`@` 调用；
-- **插件** — 一个清单打包工具 + 技能，可开关；
+- **插件** — 扩展 Gowin 本身（工具 + 内置技能）于一个清单，可开关；面向社区的扩展面；
+- **技能** — 给 AI 的 Markdown 指令，`@` 调用；
+- **自定义工具** — 独立的 Shell 模板 JSON 工具定义；
 - **HTTP API** — 本地 JSON 接口（`/api/config`、`/api/keys`、`/api/plugins`、`/api/kb`、`/api/memory`、`/api/conversations`、`/api/skills`、`/api/tools` 等）。
 
-schema 详见 [PLUGINS.md](PLUGINS.md)。
+schema 与插件/技能的区别详见 [PLUGINS.md](PLUGINS.md)。
 
 ## 安全说明
 

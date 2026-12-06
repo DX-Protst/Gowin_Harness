@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -66,9 +68,11 @@ func (s *server) rebuildAgent() {
 	tools := builtinTools(s.cfg.SearchEnabled)
 	tools = append(tools, toModelTools(s.customTools)...)
 	s.agent = &Agent{
-		provider: newProvider(s.cfg),
-		tools:    tools,
-		runner:   newToolRunner(s.workdir, s.customTools, s.memoryPath),
+		provider:      newProvider(s.cfg),
+		tools:         tools,
+		runner:        newToolRunner(s.workdir, s.customTools, s.memoryPath),
+		maxIterations: s.cfg.MaxIterations,
+		lang:          s.cfg.Language,
 	}
 }
 
@@ -224,7 +228,10 @@ func (s *server) reloadSkills() {
 // handlePlugins lists installed plugins with their enabled state.
 func (s *server) handlePlugins(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	disabled := s.pluginsDisabled
+	disabled := map[string]bool{}
+	for k, v := range s.pluginsDisabled {
+		disabled[k] = v
+	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, listPlugins(s.pluginsDir, disabled))
 }
@@ -245,7 +252,11 @@ func (s *server) handlePluginToggle(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.pluginsDisabled[id] = true
 	}
-	disabled := s.pluginsDisabled
+	// Snapshot the disabled set under the lock; save and reload happen outside.
+	disabled := map[string]bool{}
+	for k, v := range s.pluginsDisabled {
+		disabled[k] = v
+	}
 	s.mu.Unlock()
 	if err := savePluginState(s.pluginStatePath, disabled); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -326,14 +337,20 @@ func (s *server) handleKBUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no files uploaded", http.StatusBadRequest)
 		return
 	}
+	// Read all uploads into memory up front so each file handle is closed
+	// before the (potentially long) import runs.
 	files := make([]uploadedFile, 0, len(fhs))
 	for _, fh := range fhs {
 		f, err := fh.Open()
 		if err != nil {
 			continue
 		}
-		files = append(files, uploadedFile{name: filepath.Base(fh.Filename), data: f})
-		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, 64<<20))
+		f.Close()
+		if err != nil {
+			continue
+		}
+		files = append(files, uploadedFile{name: filepath.Base(fh.Filename), data: bytes.NewReader(data)})
 	}
 	count, err := kbImportUpload(s.kbRoot, name, files)
 	if err != nil {
@@ -432,7 +449,7 @@ func (s *server) handleTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cfg.MaxTokens <= 0 {
-		cfg.MaxTokens = 32768
+		cfg.MaxTokens = 131072
 	}
 	if cfg.Protocol != "anthropic" {
 		cfg.Protocol = "openai"
@@ -482,7 +499,10 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			cfg.SystemPrompt = defaultSystemPrompt
 		}
 		if cfg.MaxTokens <= 0 {
-			cfg.MaxTokens = 32768
+			cfg.MaxTokens = 131072
+		}
+		if cfg.MaxIterations < 0 {
+			cfg.MaxIterations = 0 // 0 = use DefaultMaxIterations
 		}
 		if cfg.Protocol != "anthropic" {
 			cfg.Protocol = "openai"
@@ -735,7 +755,7 @@ func (s *server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		runCfg.ReasoningEffort = "medium"
 	}
-	runAgent := &Agent{provider: newProvider(runCfg), tools: agent.tools, runner: agent.runner}
+	runAgent := &Agent{provider: newProvider(runCfg), tools: agent.tools, runner: agent.runner, maxIterations: agent.maxIterations, lang: runCfg.Language}
 
 	history := make([]Message, 0, 16)
 	if in.ParentID != "" {
@@ -868,12 +888,13 @@ func (s *server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	var content string
 	var steps []Step
+	var timeline []TimelineItem
 	var runErr error
 	if in.Swarm {
 		logf("SWARM", "swarm mode for conv=%s task=%q", id, question)
 		content, runErr = runSwarm(runCtx, runCfg, agent.tools, agent.runner, question, emit)
 	} else {
-		content, steps, runErr = runAgent.run(runCtx, messages, emit, in.Thinking)
+		content, steps, timeline, runErr = runAgent.run(runCtx, messages, emit, in.Thinking)
 	}
 	if run.superseded || runCtx.Err() != nil {
 		// Superseded by a newer message (or the client went away): the new run
@@ -889,9 +910,14 @@ func (s *server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Attach the timeline to the persisted assistant node so the UI can render
+	// thinking and tool calls interleaved in chronological order.
 	userID, assistantID, perr := s.store.AppendExchange(id, in.ParentID, in.Content, content, steps)
 	if perr != nil {
 		emit(event{Type: "error", Message: "persist: " + perr.Error()})
+	}
+	if len(timeline) > 0 {
+		s.store.SetTimeline(id, assistantID, timeline)
 	}
 	logf("CHAT", "done conv=%s turns=%d steps=%d (%s)", id, len(history)/2+1, len(steps), time.Since(start).Round(time.Millisecond))
 	emit(event{Type: "done", UserID: userID, AssistantID: assistantID})

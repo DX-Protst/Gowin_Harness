@@ -19,6 +19,7 @@ type Config struct {
 	Language        string        `json:"language"`         // UI language: en | zh-CN | ja | ...
 	SwarmWorkers    int           `json:"swarm_workers"`    // max parallel swarm workers
 	SwarmTimeout    int           `json:"swarm_timeout"`    // per-worker timeout (seconds)
+	MaxIterations   int           `json:"max_iterations"`   // max tool-calling rounds per turn (0 = default 100)
 	MemoryEnabled   bool          `json:"memory_enabled"`   // inject relevant memories
 	MemoryMax       int           `json:"memory_max"`       // max memories injected per turn
 	KBAsk           bool          `json:"kb_ask"`           // ask before using a knowledge base
@@ -75,7 +76,7 @@ func defaultConfig() Config {
 		Model:           "deepseek-chat",
 		Protocol:        "openai",
 		Provider:        "deepseek",
-		MaxTokens:       32768,
+		MaxTokens:       131072,
 		SystemPrompt:    defaultSystemPrompt,
 		ReasoningEffort: "medium",
 		Language:        "en",

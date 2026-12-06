@@ -229,10 +229,51 @@ func writeFile(path, content string) string {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Sprintf("error: %v", err)
 	}
+	existing := ""
+	if data, err := os.ReadFile(path); err == nil {
+		existing = string(data)
+	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return fmt.Sprintf("error: %v", err)
 	}
-	return fmt.Sprintf("wrote %d bytes to %s", len(content), path)
+	add, del := diffStats(existing, content)
+	return fmt.Sprintf("wrote %d bytes to %s (+%d -%d)", len(content), path, add, del)
+}
+
+// diffStats returns the number of lines added and removed when turning `old`
+// into `new` (a lightweight line-based diff used for write_file results).
+func diffStats(old, new string) (added, removed int) {
+	if old == "" && new == "" {
+		return 0, 0
+	}
+	split := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(strings.TrimRight(s, "\n"), "\n")
+	}
+	a, b := split(old), split(new)
+	// Count lines present in old but not new (removed) and vice versa (added)
+	// using a multiset of lines. Cheap and good enough for display.
+	count := func(lines []string) map[string]int {
+		m := make(map[string]int, len(lines))
+		for _, l := range lines {
+			m[l]++
+		}
+		return m
+	}
+	ma, mb := count(a), count(b)
+	for line, n := range ma {
+		if have := mb[line]; have < n {
+			removed += n - have
+		}
+	}
+	for line, n := range mb {
+		if have := ma[line]; have < n {
+			added += n - have
+		}
+	}
+	return added, removed
 }
 
 func listDir(path string) string {

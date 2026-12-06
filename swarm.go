@@ -91,7 +91,7 @@ func runSwarm(ctx context.Context, cfg Config, tools []Tool, runner *toolRunner,
 		emit(event{Type: "swarm_worker", Data: map[string]any{"id": sub.ID, "title": sub.Title, "state": "running"}})
 		go func(i int, sub Subtask) {
 			defer wg.Done()
-			out := runWorker(ctx, p, tools, runner, sub, timeout, emit)
+			out := runWorker(ctx, p, tools, runner, sub, timeout, cfg.MaxIterations, cfg.Language, emit)
 			state := "done"
 			if strings.TrimSpace(out) == "" {
 				state = "stuck"
@@ -125,15 +125,21 @@ func runSwarm(ctx context.Context, cfg Config, tools []Tool, runner *toolRunner,
 // runWorker runs one subtask in a fresh, isolated context with its own tools.
 // Its internal activity (thinking, tool calls, partial text) is forwarded to
 // the caller so the UI can show what each worker is doing right now.
-func runWorker(ctx context.Context, p Provider, tools []Tool, runner *toolRunner, sub Subtask, timeout time.Duration, emit func(event)) string {
-	agent := &Agent{provider: p, tools: tools, runner: runner}
+// On timeout the worker's context is cancelled so its goroutine stops instead
+// of leaking.
+func runWorker(ctx context.Context, p Provider, tools []Tool, runner *toolRunner, sub Subtask, timeout time.Duration, maxIters int, lang string, emit func(event)) string {
+	agent := &Agent{provider: p, tools: tools, runner: runner, maxIterations: maxIters, lang: lang}
 	messages := []Message{
 		{Role: "system", Content: "You are a swarm worker. Complete ONLY the assigned subtask using tools when helpful. Be complete and concise; do not delegate or dodge the work."},
 		{Role: "user", Content: fmt.Sprintf("Subtask [%s] %s\n%s", sub.ID, sub.Title, sub.Description)},
 	}
+	// Cancel the worker on timeout so its in-flight request and goroutine stop.
+	wctx, wcancel := context.WithTimeout(ctx, timeout)
+	defer wcancel()
+
 	ch := make(chan string, 1)
 	go func() {
-		content, _, _ := agent.run(ctx, messages, func(ev event) {
+		content, _, _, _ := agent.run(wctx, messages, func(ev event) {
 			switch ev.Type {
 			case "thinking":
 				emit(event{Type: "swarm_worker_activity", Data: map[string]any{"id": sub.ID, "kind": "thinking", "text": ev.Text}})
@@ -150,7 +156,7 @@ func runWorker(ctx context.Context, p Provider, tools []Tool, runner *toolRunner
 	select {
 	case r := <-ch:
 		return r
-	case <-time.After(timeout):
+	case <-wctx.Done():
 		return ""
 	}
 }

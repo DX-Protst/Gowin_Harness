@@ -28,9 +28,11 @@ const overviewList = $("overviewList");
 const inputHighlight = $("inputHighlight");
 const fnChat = $("fnChat");
 const fnSkills = $("fnSkills");
+const fnPlugins = $("fnPlugins");
 const fnKb = $("fnKb");
 const panelChat = $("panelChat");
 const panelSkills = $("panelSkills");
+const panelPlugins = $("panelPlugins");
 const panelKb = $("panelKb");
 const skillsPanelList = $("skillsPanelList");
 const kbPanelList = $("kbPanelList");
@@ -56,6 +58,10 @@ const I18N = {
     installedSkills: "Installed skills", noSkills: "No skills installed. Add a SKILL.md under the skills/ directory.",
     save: "Save", cancel: "Cancel", custom: "Custom…", model: "Model",
     tool: "tool: ", thinking: "Thinking", thinkingDone: "Reasoning", branchHere: "⤴ branch here",
+    activity: "Activity", detailArgs: "Arguments", detailResult: "Result",
+    skillsHint: "Instructions for the AI. Invoked with @name in the composer.",
+    pluginsHint: "Extensions for Gowin itself, built by the community. Enable or disable each one.",
+    maxIterations: "Max tool-calling rounds", maxIterationsHint: "How many tool-call rounds the agent may take per message. Raise it for long tasks.",
     rename: "Rename", delete: "Delete", deleteConv: "Delete this conversation?",
     deleteMsg: "Delete this message and its branch?", running: "running",
     renamePrompt: "New name:", error: "Error: ", low: "Low", medium: "Medium", high: "High",
@@ -90,6 +96,10 @@ const I18N = {
     installedSkills: "已安装技能", noSkills: "尚未安装技能。在 skills/ 目录下添加 SKILL.md。",
     save: "保存", cancel: "取消", custom: "自定义…", model: "模型",
     tool: "工具：", thinking: "思考中", thinkingDone: "思考过程", branchHere: "⤴ 在此分支",
+    activity: "活动", detailArgs: "参数", detailResult: "结果",
+    skillsHint: "给 AI 的指令。在输入框用 @名称 调用。",
+    pluginsHint: "扩展 Gowin 本身的社区插件。可逐个启用或停用。",
+    maxIterations: "每轮最大工具调用轮数", maxIterationsHint: "Agent 每条消息可进行的工具调用轮数上限。长任务可调高。",
     rename: "重命名", delete: "删除", deleteConv: "删除此对话？",
     deleteMsg: "删除此消息及其分支？", running: "运行中",
     renamePrompt: "新名称：", error: "错误：", low: "低", medium: "中", high: "高",
@@ -124,6 +134,10 @@ const I18N = {
     installedSkills: "已安裝技能", noSkills: "尚未安裝技能。在 skills/ 目錄下新增 SKILL.md。",
     save: "儲存", cancel: "取消", custom: "自訂…", model: "模型",
     tool: "工具：", thinking: "思考中", thinkingDone: "思考過程", branchHere: "⤴ 在此分支",
+    activity: "活動", detailArgs: "參數", detailResult: "結果",
+    skillsHint: "給 AI 的指令。在輸入框用 @名稱 呼叫。",
+    pluginsHint: "擴充 Gowin 本身的社群外掛。可逐個啟用或停用。",
+    maxIterations: "每輪最大工具調用輪數", maxIterationsHint: "Agent 每則訊息可進行嘅工具調用輪數上限。長任務可調高。",
     rename: "重新命名", delete: "刪除", deleteConv: "刪除此對話？",
     deleteMsg: "刪除此訊息及其分支？", running: "執行中",
     renamePrompt: "新名稱：", error: "錯誤：", low: "低", medium: "中", high: "高",
@@ -158,6 +172,10 @@ const I18N = {
     installedSkills: "インストール済みスキル", noSkills: "スキル未インストール。skills/ に SKILL.md を追加してください。",
     save: "保存", cancel: "キャンセル", custom: "カスタム…", model: "モデル",
     tool: "ツール：", thinking: "思考中", thinkingDone: "思考プロセス", branchHere: "⤴ ここで分岐",
+    activity: "アクティビティ", detailArgs: "引数", detailResult: "結果",
+    skillsHint: "AI への指示。入力欄で @名前 と入力して呼び出します。",
+    pluginsHint: "Gowin 本体を拡張するコミュニティプラグイン。個別に有効/無効できます。",
+    maxIterations: "ツール呼び出しの最大ラウンド数", maxIterationsHint: "1メッセージあたりのツール呼び出しラウンド数の上限制限。長いタスクでは増やしてください。",
     rename: "名前を変更", delete: "削除", deleteConv: "この会話を削除しますか？",
     deleteMsg: "このメッセージと分岐を削除しますか？", running: "実行中",
     renamePrompt: "新しい名前：", error: "エラー：", low: "低", medium: "中", high: "高",
@@ -541,16 +559,86 @@ function renderModelTag() {
   modelTag.textContent = (p ? p.name : config.provider || "custom") + " · " + (config.model || "?");
 }
 
+// toolBlock renders one tool invocation as a collapsible block. File writes
+// show a +added/-removed summary; the full content is in the detail view.
 function toolBlock(step) {
-  const div = document.createElement("div");
-  div.className = "msg tool";
-  const label = document.createElement("div");
-  label.className = "tool-label";
-  label.textContent = t("tool") + step.name;
-  div.appendChild(label);
-  if (step.args) { const a = document.createElement("pre"); a.className = "tool-args"; a.textContent = step.args; div.appendChild(a); }
-  if (step.result) { const r = document.createElement("pre"); r.className = "tool-result"; r.textContent = step.result; div.appendChild(r); }
+  const div = document.createElement("details");
+  div.className = "tool-block";
+  const sum = document.createElement("summary");
+  sum.className = "tool-label";
+  const label = t("tool") + step.name;
+  if (step.name === "write_file") {
+    const p = parseWriteFileResult(step.result);
+    if (p) {
+      const stats = document.createElement("span");
+      stats.className = "tool-stats";
+      stats.textContent = `+${p.added} -${p.removed}`;
+      stats.style.color = p.added ? "var(--success)" : "var(--label3)";
+      sum.appendChild(stats);
+      sum.appendChild(document.createTextNode(" " + label));
+    } else {
+      sum.textContent = label;
+    }
+  } else {
+    sum.textContent = label;
+  }
+  div.appendChild(sum);
+  const body = document.createElement("div");
+  body.className = "tool-body";
+  if (step.args) {
+    const lab = document.createElement("div");
+    lab.className = "tool-detail-label";
+    lab.textContent = t("detailArgs");
+    const a = document.createElement("pre");
+    a.className = "tool-args";
+    a.textContent = step.args;
+    body.appendChild(lab);
+    body.appendChild(a);
+  }
+  if (step.result) {
+    const lab = document.createElement("div");
+    lab.className = "tool-detail-label";
+    lab.textContent = t("detailResult");
+    const r = document.createElement("pre");
+    r.className = "tool-result";
+    r.textContent = step.result;
+    body.appendChild(lab);
+    body.appendChild(r);
+  }
+  div.appendChild(body);
   return div;
+}
+
+// parseWriteFileResult extracts {added, removed} from a write_file result
+// string like "wrote 123 bytes to path (+5 -2)".
+function parseWriteFileResult(result) {
+  const m = String(result || "").match(/\+(\d+)\s+-(\d+)/);
+  return m ? { added: parseInt(m[1], 10), removed: parseInt(m[2], 10) } : null;
+}
+
+// timelineBlock renders the interleaved activity timeline (thinking chunks and
+// tool calls in chronological order).
+function timelineBlock(timeline) {
+  const det = document.createElement("details");
+  det.className = "timeline";
+  const sum = document.createElement("summary");
+  const tools = timeline.filter((i) => i.kind === "tool").length;
+  sum.textContent = `${t("activity")} · ${timeline.length}${tools ? " · " + t("tool") + tools : ""}`;
+  det.appendChild(sum);
+  const list = document.createElement("div");
+  list.className = "timeline-list";
+  for (const item of timeline) {
+    if (item.kind === "thinking") {
+      const div = document.createElement("div");
+      div.className = "timeline-thinking";
+      div.textContent = "💭 " + item.text;
+      list.appendChild(div);
+    } else if (item.kind === "tool" && item.step) {
+      list.appendChild(toolBlock(item.step));
+    }
+  }
+  det.appendChild(list);
+  return det;
 }
 
 function renderMessages() {
@@ -563,8 +651,20 @@ function renderMessages() {
     wrap.className = "msg-row";
     wrap.id = "node-" + id;
 
-    if (node.role === "assistant" && node.steps && node.steps.length) {
-      for (const s of node.steps) wrap.appendChild(toolBlock(s));
+    if (node.role === "assistant" && node.timeline && node.timeline.length) {
+      wrap.appendChild(timelineBlock(node.timeline));
+    } else if (node.role === "assistant" && node.steps && node.steps.length) {
+      // Fallback for old conversations without a timeline: collapsed tool blocks.
+      const det = document.createElement("details");
+      det.className = "timeline";
+      const sum = document.createElement("summary");
+      sum.textContent = t("activity") + " · " + node.steps.length;
+      det.appendChild(sum);
+      const list = document.createElement("div");
+      list.className = "timeline-list";
+      for (const s of node.steps) list.appendChild(toolBlock(s));
+      det.appendChild(list);
+      wrap.appendChild(det);
     }
     const msg = document.createElement("div");
     msg.className = "msg " + (node.role === "user" ? "user" : "assistant");
@@ -639,35 +739,31 @@ function renderMessages() {
   // In-flight partial exchange (record live refs for in-place streaming updates)
   live = null;
   if (inflight && activeConvId === currentConvId) {
-    live = { thinkingEl: null, thinkingSum: null, thinkingPre: null, assistantEl: null, toolEls: [], swarmEl: null };
+    live = { assistantEl: null, timelineEl: null, timelineSum: null, timelineList: null, swarmEl: null };
     if (inflight.userText) {
       const u = document.createElement("div"); u.className = "msg user";
       const ub = document.createElement("div"); ub.className = "bubble"; ub.textContent = inflight.userText;
       u.appendChild(ub); messagesEl.appendChild(u);
     }
-    if (inflight.thinking) {
+    // Interleaved activity timeline: thinking chunks and tool calls in order.
+    if (inflight.timeline && inflight.timeline.length) {
       const det = document.createElement("details");
-      det.className = "thinking";
+      det.className = "timeline";
       det.open = !inflight.text;
       const sum = document.createElement("summary");
-      sum.textContent = inflight.text ? t("thinkingDone") : t("thinking");
-      const pre = document.createElement("pre");
-      pre.className = "thinking-text";
-      pre.textContent = inflight.thinking;
-      det.appendChild(sum); det.appendChild(pre);
+      sum.textContent = t("activity") + " · " + inflight.timeline.length;
+      det.appendChild(sum);
+      const list = document.createElement("div");
+      list.className = "timeline-list";
+      det.appendChild(list);
       messagesEl.appendChild(det);
-      live.thinkingEl = det; live.thinkingSum = sum; live.thinkingPre = pre;
-      if (det.open) pre.scrollTop = pre.scrollHeight;
+      live.timelineEl = det; live.timelineSum = sum; live.timelineList = list;
+      fillTimelineList(list, inflight.timeline);
     }
     if (inflight.swarm) {
       const det = swarmPanelEl(inflight.swarm);
       messagesEl.appendChild(det);
       live.swarmEl = det;
-    }
-    for (const s of inflight.steps || []) {
-      const tb = toolBlock(s);
-      messagesEl.appendChild(tb);
-      live.toolEls.push(tb);
     }
     const msg = document.createElement("div"); msg.className = "msg assistant";
     const bubble = document.createElement("div"); bubble.className = "bubble";
@@ -677,6 +773,21 @@ function renderMessages() {
   }
 
   scrollDown();
+}
+
+// fillTimelineList renders (or re-renders) the live timeline items.
+function fillTimelineList(list, timeline) {
+  list.innerHTML = "";
+  for (const item of timeline) {
+    if (item.kind === "thinking") {
+      const div = document.createElement("div");
+      div.className = "timeline-thinking";
+      div.textContent = "💭 " + item.text;
+      list.appendChild(div);
+    } else if (item.kind === "tool" && item.step) {
+      list.appendChild(toolBlock(item.step));
+    }
+  }
 }
 
 function setBubbleStatus(bubble, inf) {
@@ -726,7 +837,41 @@ function workerActivityLine(sts) {
 
 function fillSwarmDetail(body, sts) {
   body.innerHTML = "";
-  if (sts.thinking) {
+  const timeline = sts.timeline || [];
+  if (timeline.length) {
+    for (const item of timeline) {
+      if (item.kind === "thinking") {
+        const sec = document.createElement("div");
+        sec.className = "swarm-detail-section";
+        const lab = document.createElement("div");
+        lab.className = "swarm-detail-label";
+        lab.textContent = "💭 " + st("thinkingNow");
+        const pre = document.createElement("pre");
+        pre.className = "swarm-detail-pre thinking-pre";
+        pre.textContent = item.text;
+        sec.appendChild(lab); sec.appendChild(pre);
+        body.appendChild(sec);
+      } else if (item.kind === "tool" && item.step) {
+        const tl = item.step;
+        const sec = document.createElement("div");
+        sec.className = "swarm-detail-section";
+        const lab = document.createElement("div");
+        lab.className = "swarm-detail-label";
+        lab.textContent = "🛠 " + st("toolNow") + ": " + tl.name;
+        const pre = document.createElement("pre");
+        pre.className = "swarm-detail-pre";
+        if (tl.result) {
+          pre.textContent = (tl.args ? tl.args + "\n" : "") + tl.result;
+        } else {
+          pre.textContent = tl.args ? tl.args + "\n" : "";
+          pre.appendChild(spinnerEl("xs"));
+        }
+        sec.appendChild(lab); sec.appendChild(pre);
+        body.appendChild(sec);
+      }
+    }
+  } else if (sts.thinking) {
+    // Fallback for old persisted shapes.
     const sec = document.createElement("div");
     sec.className = "swarm-detail-section";
     const lab = document.createElement("div");
@@ -823,37 +968,23 @@ function patchInflight() {
     fillSwarmList(live.swarmEl.querySelector(".swarm-list"), inflight.swarm);
   }
 
-  if (inflight.thinking) {
-    if (!live.thinkingEl) {
+  // Update the live interleaved timeline (thinking chunks + tool calls).
+  if (inflight.timeline && inflight.timeline.length) {
+    if (!live.timelineEl) {
       const det = document.createElement("details");
-      det.className = "thinking";
+      det.className = "timeline";
+      det.open = !inflight.text;
       const sum = document.createElement("summary");
-      const pre = document.createElement("pre");
-      pre.className = "thinking-text";
-      det.appendChild(sum); det.appendChild(pre);
+      const list = document.createElement("div");
+      list.className = "timeline-list";
+      det.appendChild(sum); det.appendChild(list);
       const anchor = live.assistantEl ? live.assistantEl.parentElement : null;
       messagesEl.insertBefore(det, anchor);
-      live.thinkingEl = det; live.thinkingSum = sum; live.thinkingPre = pre;
+      live.timelineEl = det; live.timelineSum = sum; live.timelineList = list;
     }
-    live.thinkingPre.textContent = inflight.thinking;
-    const thinking = !inflight.text;
-    live.thinkingEl.open = thinking;
-    live.thinkingSum.textContent = thinking ? t("thinking") : t("thinkingDone");
-    if (thinking) live.thinkingPre.scrollTop = live.thinkingPre.scrollHeight;
-  }
-
-  const steps = inflight.steps || [];
-  for (let i = live.toolEls.length; i < steps.length; i++) {
-    const tb = toolBlock(steps[i]);
-    const anchor = live.assistantEl ? live.assistantEl.parentElement : null;
-    messagesEl.insertBefore(tb, anchor);
-    live.toolEls.push(tb);
-  }
-  for (let i = 0; i < steps.length; i++) {
-    if (!steps[i].result || !live.toolEls[i]) continue;
-    let r = live.toolEls[i].querySelector(".tool-result");
-    if (!r) { r = document.createElement("pre"); r.className = "tool-result"; live.toolEls[i].appendChild(r); }
-    r.textContent = steps[i].result;
+    live.timelineSum.textContent = t("activity") + " · " + inflight.timeline.length;
+    fillTimelineList(live.timelineList, inflight.timeline);
+    live.timelineEl.open = !inflight.text;
   }
 
   if (live.assistantEl) setBubbleStatus(live.assistantEl, inflight);
@@ -870,8 +1001,13 @@ function renderOverview() {
     round++;
     const li = document.createElement("li");
     li.className = "ov-item";
-    li.innerHTML = `<span class="ov-num">${round}</span><span class="ov-text"></span>`;
-    li.querySelector(".ov-text").textContent = truncate(node.content, 28);
+    const num = document.createElement("span");
+    num.className = "ov-num";
+    num.textContent = round;
+    const txt = document.createElement("span");
+    txt.className = "ov-text";
+    txt.textContent = truncate(node.content, 28);
+    li.append(num, txt);
     li.addEventListener("click", () => jumpTo(id));
     overviewList.appendChild(li);
   }
@@ -989,7 +1125,7 @@ async function send(opts = {}) {
   const skill = pendingSkill;
   pendingSkill = null;
 
-  inflight = { userText: (swarm ? "/swarm " : "") + (text || "(attachment)"), text: "", thinking: "", steps: [], status: "running", swarm: swarm ? { task: text, phase: "starting", subtasks: [], statuses: {} } : null };
+  inflight = { userText: (swarm ? "/swarm " : "") + (text || "(attachment)"), text: "", thinking: "", steps: [], timeline: [], status: "running", swarm: swarm ? { task: text, phase: "starting", subtasks: [], statuses: {} } : null };
   activeConvId = convId;
 
   setBusy(true);
@@ -1035,32 +1171,60 @@ async function send(opts = {}) {
         for (const line of raw.split("\n")) {
           if (!line.startsWith("data: ")) continue;
           const ev = JSON.parse(line.slice(6));
-          if (ev.type === "thinking") { inflight.thinking += ev.text; changed = true; }
+          if (ev.type === "thinking") {
+            inflight.thinking += ev.text;
+            const last = inflight.timeline[inflight.timeline.length - 1];
+            if (last && last.kind === "thinking") last.text += ev.text;
+            else inflight.timeline.push({ kind: "thinking", text: ev.text });
+            changed = true;
+          }
           else if (ev.type === "delta") { inflight.text += ev.text; changed = true; }
-          else if (ev.type === "tool_start") { inflight.steps.push({ name: ev.name, args: ev.arguments || "", result: "" }); changed = true; }
-          else if (ev.type === "tool_result") { const s = inflight.steps[inflight.steps.length - 1]; if (s) s.result = ev.result; changed = true; }
+          else if (ev.type === "tool_start") {
+            const step = { name: ev.name, args: ev.arguments || "", result: "" };
+            inflight.steps.push(step);
+            inflight.timeline.push({ kind: "tool", step });
+            changed = true;
+          }
+          else if (ev.type === "tool_result") {
+            // Match by id via the last tool step without a result.
+            for (let i = inflight.steps.length - 1; i >= 0; i--) {
+              if (!inflight.steps[i].result) { inflight.steps[i].result = ev.result; break; }
+            }
+            changed = true;
+          }
           else if (ev.type === "swarm_start" && inflight.swarm) { inflight.swarm.task = ev.data.task; changed = true; }
           else if (ev.type === "swarm_phase" && inflight.swarm) { inflight.swarm.phase = ev.data.phase; changed = true; }
           else if (ev.type === "swarm_plan" && inflight.swarm) {
             inflight.swarm.subtasks = ev.data.subtasks || [];
             for (const s of inflight.swarm.subtasks) {
-              if (!inflight.swarm.statuses[s.id]) inflight.swarm.statuses[s.id] = { title: s.title, state: "pending", thinking: "", text: "", tools: [] };
+              if (!inflight.swarm.statuses[s.id]) inflight.swarm.statuses[s.id] = { title: s.title, state: "pending", text: "", timeline: [], last: null };
             }
             changed = true;
           }
           else if (ev.type === "swarm_worker" && inflight.swarm) {
-            const sts = inflight.swarm.statuses[ev.data.id] || (inflight.swarm.statuses[ev.data.id] = { title: ev.data.title, thinking: "", text: "", tools: [] });
+            const sts = inflight.swarm.statuses[ev.data.id] || (inflight.swarm.statuses[ev.data.id] = { title: ev.data.title, text: "", timeline: [], last: null });
             if (ev.data.title) sts.title = ev.data.title;
             sts.state = ev.data.state;
             if (ev.data.result !== undefined) sts.result = ev.data.result;
             changed = true;
           }
           else if (ev.type === "swarm_worker_activity" && inflight.swarm) {
-            const sts = inflight.swarm.statuses[ev.data.id] || (inflight.swarm.statuses[ev.data.id] = { title: "", state: "running", thinking: "", text: "", tools: [] });
-            if (ev.data.kind === "thinking") { sts.thinking += ev.data.text; sts.last = { kind: "thinking", text: sts.thinking }; }
+            const sts = inflight.swarm.statuses[ev.data.id] || (inflight.swarm.statuses[ev.data.id] = { title: "", state: "running", text: "", timeline: [], last: null });
+            if (ev.data.kind === "thinking") {
+              const last = sts.timeline[sts.timeline.length - 1];
+              if (last && last.kind === "thinking") last.text += ev.data.text;
+              else sts.timeline.push({ kind: "thinking", text: ev.data.text });
+              sts.last = { kind: "thinking", text: ev.data.text };
+            }
             else if (ev.data.kind === "delta") { sts.text += ev.data.text; sts.last = { kind: "delta", text: sts.text }; }
-            else if (ev.data.kind === "tool_start") { sts.tools.push({ name: ev.data.name, args: ev.data.args, result: "" }); sts.last = { kind: "tool_start", text: ev.data.name }; }
-            else if (ev.data.kind === "tool_result") { const t = sts.tools[sts.tools.length - 1]; if (t) t.result = ev.data.result; sts.last = { kind: "tool_result", text: truncate(ev.data.result, 60) }; }
+            else if (ev.data.kind === "tool_start") { sts.timeline.push({ kind: "tool", step: { name: ev.data.name, args: ev.data.args, result: "" } }); sts.last = { kind: "tool_start", text: ev.data.name }; }
+            else if (ev.data.kind === "tool_result") {
+              for (let i = sts.timeline.length - 1; i >= 0; i--) {
+                const it = sts.timeline[i];
+                if (it.kind === "tool" && it.step && !it.step.result) { it.step.result = ev.data.result; break; }
+              }
+              sts.last = { kind: "tool_result", text: truncate(ev.data.result, 60) };
+            }
             changed = true;
           }
           else if (ev.type === "error") { shownError = true; inflight.status = "error"; inflight.text = (inflight.text || t("error")) + ev.message; changed = true; }
@@ -1382,6 +1546,7 @@ async function openSettings() {
   $("cfgProtocol").value = config.protocol || "openai";
   $("cfgKey").value = config.api_key || "";
   $("cfgMaxTokens").value = config.max_tokens || 8192;
+  $("cfgMaxIterations").value = config.max_iterations || 100;
   $("cfgSystem").value = config.system_prompt || "";
   $("cfgTools").value = JSON.stringify(tools, null, 2);
   $("cfgLanguage").value = config.language || "en";
@@ -1435,11 +1600,14 @@ function switchTab(name) {
 function switchFn(name) {
   fnChat.classList.toggle("active", name === "chat");
   fnSkills.classList.toggle("active", name === "skills");
+  fnPlugins.classList.toggle("active", name === "plugins");
   fnKb.classList.toggle("active", name === "kb");
   panelChat.classList.toggle("hidden", name !== "chat");
   panelSkills.classList.toggle("hidden", name !== "skills");
+  panelPlugins.classList.toggle("hidden", name !== "plugins");
   panelKb.classList.toggle("hidden", name !== "kb");
-  if (name === "skills") { refreshSkills(); refreshPlugins(); }
+  if (name === "skills") refreshSkills();
+  if (name === "plugins") refreshPlugins();
   if (name === "kb") refreshKB();
 }
 
@@ -1714,6 +1882,7 @@ async function saveSettings() {
     protocol: $("cfgProtocol").value,
     api_key: $("cfgKey").value.trim(),
     max_tokens: parseInt($("cfgMaxTokens").value, 10) || 8192,
+    max_iterations: parseInt($("cfgMaxIterations").value, 10) || 0,
     system_prompt: $("cfgSystem").value,
     reasoning_effort: reasoningLevel,
     language: $("cfgLanguage").value,
@@ -1938,6 +2107,7 @@ newChatBtn.addEventListener("click", createConversation);
 settingsBtn.addEventListener("click", openSettings);
 fnChat.addEventListener("click", () => switchFn("chat"));
 fnSkills.addEventListener("click", () => switchFn("skills"));
+fnPlugins.addEventListener("click", () => switchFn("plugins"));
 fnKb.addEventListener("click", () => switchFn("kb"));
 $("skillNew").addEventListener("click", () => openSkillEditor(null));
 $("skillSave").addEventListener("click", saveSkill);

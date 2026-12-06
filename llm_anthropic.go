@@ -28,7 +28,7 @@ type anthropicProvider struct {
 func newAnthropicProvider(cfg Config) *anthropicProvider {
 	mt := cfg.MaxTokens
 	if mt <= 0 {
-		mt = 8192
+		mt = 131072
 	}
 	return &anthropicProvider{
 		baseURL:         strings.TrimRight(cfg.BaseURL, "/"),

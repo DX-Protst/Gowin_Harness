@@ -15,12 +15,13 @@ import (
 // Node is a single message in a conversation tree. Branching is expressed by
 // multiple nodes sharing the same Parent (siblings) with distinct Children.
 type Node struct {
-	ID       string   `json:"id"`
-	Role     string   `json:"role"` // "user" or "assistant"
-	Content  string   `json:"content"`
-	Steps    []Step   `json:"steps,omitempty"`
-	Parent   string   `json:"parent,omitempty"`
-	Children []string `json:"children,omitempty"`
+	ID       string         `json:"id"`
+	Role     string         `json:"role"` // "user" or "assistant"
+	Content  string         `json:"content"`
+	Steps    []Step         `json:"steps,omitempty"`
+	Timeline []TimelineItem `json:"timeline,omitempty"`
+	Parent   string         `json:"parent,omitempty"`
+	Children []string       `json:"children,omitempty"`
 }
 
 type Conversation struct {
@@ -203,6 +204,18 @@ func (s *Store) AppendExchange(convID, parentID, userContent, assistantContent s
 	conv.UpdatedAt = time.Now().UnixMilli()
 
 	return userID, assistantID, s.save()
+}
+
+// SetTimeline attaches the interleaved activity timeline to a node.
+func (s *Store) SetTimeline(convID, nodeID string, timeline []TimelineItem) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conv := s.data.Conversations[convID]
+	if conv == nil || conv.Nodes[nodeID] == nil {
+		return errors.New("node not found")
+	}
+	conv.Nodes[nodeID].Timeline = timeline
+	return s.save()
 }
 
 // DeleteNode removes a node and all of its descendants (a branch/subtree).

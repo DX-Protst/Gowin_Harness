@@ -22,51 +22,55 @@ func fetchModels(baseURL, apiKey, protocol string) ([]string, error) {
 	}
 	var lastErr error
 	for _, url := range candidates {
-		req, err := http.NewRequest(http.MethodGet, url, nil)
-		if err != nil {
-			lastErr = err
-			continue
+		models, err := fetchModelsFrom(url, apiKey, protocol)
+		if err == nil {
+			return models, nil
 		}
-		if protocol == "anthropic" {
-			req.Header.Set("x-api-key", apiKey)
-			req.Header.Set("anthropic-version", "2023-06-01")
-		} else if apiKey != "" {
-			req.Header.Set("Authorization", "Bearer "+apiKey)
-		}
-		client := &http.Client{Timeout: 20 * time.Second}
-		resp, err := client.Do(req)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			lastErr = fmt.Errorf("%s returned %s", url, resp.Status)
-			continue
-		}
-		var out struct {
-			Data []struct {
-				ID string `json:"id"`
-			} `json:"data"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-			lastErr = err
-			continue
-		}
-		models := make([]string, 0, len(out.Data))
-		for _, m := range out.Data {
-			if m.ID != "" {
-				models = append(models, m.ID)
-			}
-		}
-		if len(models) == 0 {
-			lastErr = fmt.Errorf("no models returned")
-			continue
-		}
-		sort.Strings(models)
-		return models, nil
+		lastErr = err
 	}
 	return nil, lastErr
+}
+
+// fetchModelsFrom queries one candidate endpoint and parses {"data":[{"id"}]}.
+func fetchModelsFrom(url, apiKey, protocol string) ([]string, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if protocol == "anthropic" {
+		req.Header.Set("x-api-key", apiKey)
+		req.Header.Set("anthropic-version", "2023-06-01")
+	} else if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s returned %s", url, resp.Status)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	models := make([]string, 0, len(out.Data))
+	for _, m := range out.Data {
+		if m.ID != "" {
+			models = append(models, m.ID)
+		}
+	}
+	if len(models) == 0 {
+		return nil, fmt.Errorf("no models returned")
+	}
+	sort.Strings(models)
+	return models, nil
 }
 
 // handleKeys lists the saved key registry.
@@ -118,8 +122,8 @@ func (s *server) handleKeys(w http.ResponseWriter, r *http.Request) {
 		s.cfg.Protocol = in.Protocol
 		s.cfg.BaseURL = in.BaseURL
 		s.cfg.APIKey = in.APIKey
-		s.rebuildAgent()
 	}
+	s.rebuildAgent() // inside the lock: rebuildAgent reads s.cfg
 	cfg := s.cfg
 	s.mu.Unlock()
 	if err := saveConfig(s.cfgPath, cfg); err != nil {
@@ -191,13 +195,13 @@ func (s *server) handleKeySelect(w http.ResponseWriter, r *http.Request) {
 	if found.Model != "" {
 		s.cfg.Model = found.Model
 	}
+	s.rebuildAgent() // inside the lock: rebuildAgent reads s.cfg
 	cfg := s.cfg
 	s.mu.Unlock()
 	if err := saveConfig(s.cfgPath, cfg); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.rebuildAgent()
 	logf("KEYS", "activated key %q provider=%s model=%s", found.Name, found.Provider, cfg.Model)
 	writeJSON(w, http.StatusOK, cfg)
 }
