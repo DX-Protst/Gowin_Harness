@@ -23,8 +23,11 @@ desktop.ini
 .vscode/
 .idea/
 
-# ---- Build output ----
+# ---- Build output (binaries are committed intentionally; see below) ----
 /tmp-portable
 /gowin
-/gowin.exe
-/gowin-*
+
+# NOTE: the release binaries (gowin.exe, gowin-linux-*, gowin-darwin-*) are
+# deliberately tracked in git so the repo ships ready-to-run executables.
+# They are NOT ignored. Keep gowin.json / gowin-data.json / gowin.log ignored
+# above so no API keys or personal data are ever committed.
