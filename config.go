@@ -8,25 +8,28 @@ import (
 
 // Config holds the runtime settings for Gowin.
 type Config struct {
-	APIKey          string        `json:"api_key"`
-	BaseURL         string        `json:"base_url"`
-	Model           string        `json:"model"`
-	Protocol        string        `json:"protocol"` // "openai" or "anthropic"
-	Provider        string        `json:"provider"` // preset id, "custom" for manual
-	MaxTokens       int           `json:"max_tokens"`
-	SystemPrompt    string        `json:"system_prompt"`
-	ReasoningEffort string        `json:"reasoning_effort"` // low | medium | high
-	Language        string        `json:"language"`         // UI language: en | zh-CN | ja | ...
-	SwarmWorkers    int           `json:"swarm_workers"`    // max parallel swarm workers
-	SwarmTimeout    int           `json:"swarm_timeout"`    // per-worker timeout (seconds)
-	MaxIterations   int           `json:"max_iterations"`   // max tool-calling rounds per turn (0 = default 100)
-	MemoryEnabled   bool          `json:"memory_enabled"`   // inject relevant memories
-	MemoryMax       int           `json:"memory_max"`       // max memories injected per turn
-	KBAsk           bool          `json:"kb_ask"`           // ask before using a knowledge base
-	SearchEnabled   bool          `json:"search_enabled"`   // expose the web_search tool
-	Keys            []ProviderKey `json:"keys"`             // registry of saved provider keys
-	ActiveKey       string        `json:"active_key"`       // name of the selected key ("" = legacy single fields)
-	Thinking        bool          `json:"-"`                // transient per-message toggle
+	APIKey           string        `json:"api_key"`
+	BaseURL          string        `json:"base_url"`
+	Model            string        `json:"model"`
+	Protocol         string        `json:"protocol"` // "openai" or "anthropic"
+	Provider         string        `json:"provider"` // preset id, "custom" for manual
+	MaxTokens        int           `json:"max_tokens"`
+	SystemPrompt     string        `json:"system_prompt"`
+	ReasoningEffort  string        `json:"reasoning_effort"`  // low | medium | high
+	Language         string        `json:"language"`          // UI language: en | zh-CN | ja | ...
+	SwarmWorkers     int           `json:"swarm_workers"`     // max parallel swarm workers
+	SwarmTimeout     int           `json:"swarm_timeout"`     // per-worker timeout (seconds)
+	MaxIterations    int           `json:"max_iterations"`    // max tool-calling rounds per turn (0 = default 100)
+	MemoryEnabled    bool          `json:"memory_enabled"`    // inject relevant memories
+	MemoryMax        int           `json:"memory_max"`        // max memories injected per turn
+	KBAsk            bool          `json:"kb_ask"`            // ask before using a knowledge base
+	SearchEnabled    bool          `json:"search_enabled"`    // expose the web_search tool
+	ContextWindow    int           `json:"context_window"`    // model context window in tokens (0 = auto 32768)
+	ContextMode      string        `json:"context_mode"`      // "trim" (default) or "summarize"
+	ContextThreshold int           `json:"context_threshold"` // trim when history exceeds this % of window (default 80)
+	Keys             []ProviderKey `json:"keys"`              // registry of saved provider keys
+	ActiveKey        string        `json:"active_key"`        // name of the selected key ("" = legacy single fields)
+	Thinking         bool          `json:"-"`                 // transient per-message toggle
 }
 
 // ProviderKey is one saved provider entry: a named API key plus its endpoint.
@@ -72,20 +75,23 @@ func replyLanguage(lang string) string {
 
 func defaultConfig() Config {
 	return Config{
-		BaseURL:         "https://api.deepseek.com/v1",
-		Model:           "deepseek-chat",
-		Protocol:        "openai",
-		Provider:        "deepseek",
-		MaxTokens:       131072,
-		SystemPrompt:    defaultSystemPrompt,
-		ReasoningEffort: "medium",
-		Language:        "en",
-		SwarmWorkers:    4,
-		SwarmTimeout:    300,
-		MemoryEnabled:   true,
-		MemoryMax:       5,
-		KBAsk:           true,
-		SearchEnabled:   true,
+		BaseURL:          "https://api.deepseek.com/v1",
+		Model:            "deepseek-chat",
+		Protocol:         "openai",
+		Provider:         "deepseek",
+		MaxTokens:        131072,
+		SystemPrompt:     defaultSystemPrompt,
+		ReasoningEffort:  "medium",
+		Language:         "en",
+		SwarmWorkers:     4,
+		SwarmTimeout:     300,
+		MemoryEnabled:    true,
+		MemoryMax:        5,
+		KBAsk:            true,
+		SearchEnabled:    true,
+		ContextWindow:    32768,
+		ContextMode:      "trim",
+		ContextThreshold: 80,
 	}
 }
 

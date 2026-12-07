@@ -45,6 +45,7 @@ type openAIChatRequest struct {
 	Stream          bool            `json:"stream"`
 	MaxTokens       int             `json:"max_tokens,omitempty"`
 	ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+	StreamOptions   map[string]any  `json:"stream_options,omitempty"`
 }
 
 // openAIMessage is the wire shape; content is a string or an array of parts.
@@ -95,26 +96,39 @@ type streamChunk struct {
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
+	// Usage is reported in the final chunk when stream_options.include_usage
+	// is set (OpenAI-compatible providers).
+	Usage *struct {
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
 }
 
 func (p *openaiProvider) Stream(ctx context.Context, messages []Message, tools []Tool,
-	onText func(string), onThinking func(string)) (string, []ToolCall, error) {
+	onText func(string), onThinking func(string)) (string, []ToolCall, *Usage, error) {
 
 	body := openAIChatRequest{Model: p.model, Messages: toOpenAIMessages(messages), Tools: tools, Stream: true}
+	// Ask for usage in the final stream chunk so we can report cache hits.
+	body.StreamOptions = map[string]any{"include_usage": true}
 	if p.maxTokens > 0 {
 		body.MaxTokens = p.maxTokens
 	}
-	if p.thinking && p.reasoningEffort != "" {
+	// reasoning_effort is sent whenever it is set, independent of the thinking
+	// toggle (the toggle only controls whether reasoning deltas are displayed).
+	if p.reasoningEffort != "" {
 		body.ReasoningEffort = p.reasoningEffort
 	}
 	reqBytes, err := json.Marshal(body)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(reqBytes))
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if p.apiKey != "" {
@@ -124,17 +138,18 @@ func (p *openaiProvider) Stream(ctx context.Context, messages []Message, tools [
 
 	resp, err := p.http.Do(req)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return "", nil, fmt.Errorf("API error %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return "", nil, nil, fmt.Errorf("API error %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 
 	var content strings.Builder
 	toolCalls := map[int]*ToolCall{}
+	var usage *Usage
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 32*1024*1024)
@@ -150,6 +165,13 @@ func (p *openaiProvider) Stream(ctx context.Context, messages []Message, tools [
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 			continue
+		}
+		if chunk.Usage != nil {
+			usage = &Usage{
+				PromptTokens:     chunk.Usage.PromptTokens,
+				CompletionTokens: chunk.Usage.CompletionTokens,
+				CachedTokens:     chunk.Usage.PromptTokensDetails.CachedTokens,
+			}
 		}
 		for _, ch := range chunk.Choices {
 			if ch.Delta.ReasoningContent != "" && onThinking != nil {
@@ -180,7 +202,7 @@ func (p *openaiProvider) Stream(ctx context.Context, messages []Message, tools [
 		}
 	}
 	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 
 	result := make([]ToolCall, 0, len(toolCalls))
@@ -189,5 +211,5 @@ func (p *openaiProvider) Stream(ctx context.Context, messages []Message, tools [
 			result = append(result, *call)
 		}
 	}
-	return content.String(), result, nil
+	return content.String(), result, usage, nil
 }

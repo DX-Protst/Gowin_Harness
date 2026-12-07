@@ -241,7 +241,7 @@ Documents:
 %s`, name, name, b.String())
 
 	var sb strings.Builder
-	_, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
+	_, _, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
 		func(d string) { sb.WriteString(d) }, func(string) {})
 	if err != nil {
 		return "", err
@@ -289,7 +289,7 @@ Question: %s
 %s`, question, masterIndex)
 
 	var sb strings.Builder
-	_, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
+	_, _, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
 		func(d string) { sb.WriteString(d) }, func(string) {})
 	if err != nil {
 		return nil, err

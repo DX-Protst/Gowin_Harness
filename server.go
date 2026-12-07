@@ -465,7 +465,7 @@ func (s *server) handleTest(w http.ResponseWriter, r *http.Request) {
 
 	provider := newProvider(cfg)
 	var sb strings.Builder
-	_, _, err := provider.Stream(
+	_, _, _, err := provider.Stream(
 		r.Context(),
 		[]Message{{Role: "user", Content: "Reply with the single word: ok"}},
 		nil,
@@ -885,6 +885,9 @@ func (s *server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 
+	// Context management: keep history within the model's context window.
+	messages = applyContextManagement(runCtx, runCfg, messages, emit)
+
 	start := time.Now()
 	var content string
 	var steps []Step
@@ -930,6 +933,52 @@ func findSkill(skills []Skill, name string) string {
 		}
 	}
 	return ""
+}
+
+// applyContextManagement trims (or summarizes) the message list so it fits
+// within the configured context window. Emits a "context" event describing
+// what happened so the UI can show usage. Returns the (possibly trimmed) list.
+func applyContextManagement(ctx context.Context, cfg Config, messages []Message, emit func(event)) []Message {
+	window := cfg.ContextWindow
+	if window <= 0 {
+		window = 32768
+	}
+	threshold := cfg.ContextThreshold
+	if threshold <= 0 || threshold > 100 {
+		threshold = 80
+	}
+	// Reserve room for the model's output (max_tokens) plus tool schemas.
+	budget := window * threshold / 100
+	if cfg.MaxTokens > 0 {
+		budget -= cfg.MaxTokens
+	}
+	if budget < 1024 {
+		budget = window / 2
+	}
+
+	res := fitContext(messages, budget, nil)
+	if res.TrimmedMsgs == 0 {
+		emit(event{Type: "context", Data: map[string]any{
+			"tokens": messagesTokens(messages), "budget": budget, "window": window, "trimmed": 0,
+		}})
+		return messages
+	}
+
+	// Optional LLM summarization of the dropped portion.
+	var summaryFn func([]Message) string
+	if cfg.ContextMode == "summarize" {
+		summaryFn = llmSummarizer(newProvider(cfg), ctx)
+	} else {
+		summaryFn = defaultSummarizer
+	}
+	res = fitContext(messages, budget, summaryFn)
+	logf("CTX", "trimmed %d messages (tokens~%d budget=%d window=%d mode=%s)",
+		res.TrimmedMsgs, messagesTokens(res.Messages), budget, window, cfg.ContextMode)
+	emit(event{Type: "context", Data: map[string]any{
+		"tokens": messagesTokens(res.Messages), "budget": budget, "window": window,
+		"trimmed": res.TrimmedMsgs, "mode": cfg.ContextMode,
+	}})
+	return res.Messages
 }
 
 func buildUserMessage(content string, attachments []Attachment) Message {

@@ -75,6 +75,7 @@
   <section id="main">
     <header>
       <div class="brand">Gowin <span id="modelTag" class="tag"></span></div>
+      <div id="usageTag" class="usage-tag hidden" title=""></div>
     </header>
 
     <main id="messages" aria-label="Messages">
@@ -168,6 +169,18 @@
         </label>
         <label><span data-i18n="searchEnabled">Web search tool</span>
           <button type="button" id="cfgSearch" class="switch" role="switch" aria-checked="true"><span class="knob"></span></button>
+        </label>
+        <label><span data-i18n="contextWindow">Context window (tokens)</span>
+          <input id="cfgContextWindow" type="number" min="1024" step="1024" />
+        </label>
+        <label><span data-i18n="contextMode">Context management</span>
+          <select id="cfgContextMode">
+            <option value="trim" data-i18n="ctxTrim">Trim oldest</option>
+            <option value="summarize" data-i18n="ctxSummarize">Summarize (LLM)</option>
+          </select>
+        </label>
+        <label><span data-i18n="contextThreshold">Trim threshold (% of window)</span>
+          <input id="cfgContextThreshold" type="number" min="10" max="100" step="5" />
         </label>
         <details class="tools-editor">
           <summary data-i18n="memoryEditor">Memory file (memory.md)</summary>

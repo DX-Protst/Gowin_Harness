@@ -175,10 +175,17 @@ type anthropicEvent struct {
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	// Usage is reported on message_start and message_delta events.
+	Usage *struct {
+		InputTokens              int `json:"input_tokens"`
+		OutputTokens             int `json:"output_tokens"`
+		CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
 }
 
 func (p *anthropicProvider) Stream(ctx context.Context, messages []Message, tools []Tool,
-	onText func(string), onThinking func(string)) (string, []ToolCall, error) {
+	onText func(string), onThinking func(string)) (string, []ToolCall, *Usage, error) {
 
 	system, amsgs := p.toAnthropic(messages)
 
@@ -204,12 +211,12 @@ func (p *anthropicProvider) Stream(ctx context.Context, messages []Message, tool
 	}
 	reqBytes, err := json.Marshal(body)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/messages", bytes.NewReader(reqBytes))
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-api-key", p.apiKey)
@@ -217,17 +224,18 @@ func (p *anthropicProvider) Stream(ctx context.Context, messages []Message, tool
 
 	resp, err := p.http.Do(req)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return "", nil, fmt.Errorf("API error %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return "", nil, nil, fmt.Errorf("API error %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 
 	var content strings.Builder
 	toolCalls := map[int]*ToolCall{}
+	var usage *Usage
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 32*1024*1024)
@@ -240,6 +248,14 @@ func (p *anthropicProvider) Stream(ctx context.Context, messages []Message, tool
 		var ev anthropicEvent
 		if err := json.Unmarshal([]byte(data), &ev); err != nil {
 			continue
+		}
+		if ev.Usage != nil {
+			// Anthropic reports input + cache reads; cache writes count as input.
+			usage = &Usage{
+				PromptTokens:     ev.Usage.InputTokens + ev.Usage.CacheCreationInputTokens,
+				CompletionTokens: ev.Usage.OutputTokens,
+				CachedTokens:     ev.Usage.CacheReadInputTokens,
+			}
 		}
 		switch ev.Type {
 		case "content_block_start":
@@ -271,12 +287,12 @@ func (p *anthropicProvider) Stream(ctx context.Context, messages []Message, tool
 			}
 		case "error":
 			if ev.Error != nil {
-				return content.String(), nil, errors.New(ev.Error.Message)
+				return content.String(), nil, nil, errors.New(ev.Error.Message)
 			}
 		}
 	}
 	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 
 	result := make([]ToolCall, 0, len(toolCalls))
@@ -285,5 +301,5 @@ func (p *anthropicProvider) Stream(ctx context.Context, messages []Message, tool
 			result = append(result, *call)
 		}
 	}
-	return content.String(), result, nil
+	return content.String(), result, usage, nil
 }

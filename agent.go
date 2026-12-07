@@ -87,7 +87,7 @@ func (a *Agent) run(ctx context.Context, history []Message, emit func(event), sh
 		if ctx.Err() != nil {
 			return answer, steps, timeline, ctx.Err()
 		}
-		content, toolCalls, err := a.provider.Stream(
+		content, toolCalls, usage, err := a.provider.Stream(
 			ctx,
 			messages,
 			a.tools,
@@ -108,6 +108,9 @@ func (a *Agent) run(ctx context.Context, history []Message, emit func(event), sh
 			}
 			emit(event{Type: "error", Message: err.Error()})
 			return answer, steps, timeline, err
+		}
+		if usage != nil {
+			emit(event{Type: "usage", Data: usage})
 		}
 		flushThinking()
 		if content != "" {

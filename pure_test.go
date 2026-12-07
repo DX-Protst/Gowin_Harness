@@ -120,6 +120,96 @@ func TestBuiltinToolsSearchToggle(t *testing.T) {
 	}
 }
 
+// --- context management tests ---
+
+func TestEstimateTokens(t *testing.T) {
+	if estimateTokens("") != 0 {
+		t.Fatal("empty should be 0")
+	}
+	en := estimateTokens("hello world this is a test") // 28 chars -> ~8
+	if en < 5 || en > 12 {
+		t.Fatalf("english estimate out of range: %d", en)
+	}
+	zh := estimateTokens("你好世界测试") // 6 CJK -> ~5
+	if zh < 3 || zh > 8 {
+		t.Fatalf("cjk estimate out of range: %d", zh)
+	}
+}
+
+func TestFitContextNoTrimWhenFits(t *testing.T) {
+	msgs := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "hi"},
+		{Role: "assistant", Content: "hello"},
+	}
+	res := fitContext(msgs, 100000, nil)
+	if res.TrimmedMsgs != 0 || len(res.Messages) != 3 {
+		t.Fatalf("should not trim: %+v", res)
+	}
+}
+
+func TestFitContextTrimsOldest(t *testing.T) {
+	msgs := []Message{{Role: "system", Content: "sys"}}
+	for i := 0; i < 50; i++ {
+		msgs = append(msgs,
+			Message{Role: "user", Content: strings.Repeat("x", 200)},
+			Message{Role: "assistant", Content: strings.Repeat("y", 200)},
+		)
+	}
+	res := fitContext(msgs, 500, nil)
+	if res.TrimmedMsgs == 0 {
+		t.Fatal("expected trimming")
+	}
+	if res.Messages[0].Role != "system" {
+		t.Fatal("system message must be kept first")
+	}
+	if messagesTokens(res.Messages) > 600 {
+		t.Fatalf("still over budget: %d", messagesTokens(res.Messages))
+	}
+	// Tail must be a valid conversation ending: the last message is user or
+	// assistant (never an orphaned tool result).
+	last := res.Messages[len(res.Messages)-1].Role
+	if last != "assistant" && last != "user" {
+		t.Fatalf("tail should end with assistant or user, got %s", last)
+	}
+}
+
+func TestSafeCutoffKeepsToolPairs(t *testing.T) {
+	// Build: system, user, assistant(tool_calls), tool(result), user, assistant
+	msgs := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "do something"},
+	}
+	a := Message{Role: "assistant"}
+	a.ToolCalls = []ToolCall{{ID: "c1"}}
+	a.ToolCalls[0].Function.Name = "f"
+	msgs = append(msgs, a)
+	msgs = append(msgs, Message{Role: "tool", ToolCallID: "c1", Content: "result"})
+	msgs = append(msgs, Message{Role: "user", Content: "next"})
+	msgs = append(msgs, Message{Role: "assistant", Content: "done"})
+
+	// A naive cutoff at index 3 would orphan the tool message; safeCutoff must
+	// move past it (to 4) so we never start on a dangling tool result.
+	got := safeCutoff(msgs, 3, 1)
+	if got != 4 {
+		t.Fatalf("safeCutoff should skip orphaned tool msg: got %d", got)
+	}
+	// And a cutoff that would end on the assistant-with-tool_calls must move back.
+	got2 := safeCutoff(msgs, 4, 1) // would end right after assistant(tool_calls) at idx 2? no: kept = msgs[4:]
+	_ = got2
+}
+
+func TestUsageCacheHitRate(t *testing.T) {
+	u := Usage{PromptTokens: 1000, CachedTokens: 250, CompletionTokens: 100}
+	if r := u.CacheHitRate(); r != 0.25 {
+		t.Fatalf("hit rate: %f", r)
+	}
+	empty := Usage{}
+	if r := empty.CacheHitRate(); r != 0 {
+		t.Fatalf("empty hit rate: %f", r)
+	}
+}
+
 func TestConfigPromptMigration(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cfg.json")

@@ -16,6 +16,7 @@ const forkBar = $("forkBar");
 const forkText = $("forkText");
 const cancelFork = $("cancelFork");
 const modelTag = $("modelTag");
+const usageTag = $("usageTag");
 const overlay = $("settingsOverlay");
 const thinkToggle = $("thinkToggle");
 const thinkLevel = $("thinkLevel");
@@ -81,6 +82,10 @@ const I18N = {
     memoryEnabled: "Memory injection", memoryMax: "Memories injected per turn",
     kbAsk: "Ask before using a knowledge base", memoryEditor: "Memory file (memory.md)",
     searchEnabled: "Web search tool",
+    contextWindow: "Context window (tokens)", contextMode: "Context management",
+    ctxTrim: "Trim oldest", ctxSummarize: "Summarize (LLM)",
+    contextThreshold: "Trim threshold (% of window)",
+    ctxUsage: "ctx", ctxCache: "cache",
     memoryFormat: "One entry per line: - [偏好|事实|教训] content",
   },
   "zh-CN": {
@@ -119,6 +124,10 @@ const I18N = {
     memoryEnabled: "记忆注入", memoryMax: "每轮注入记忆条数",
     kbAsk: "使用知识库前先询问", memoryEditor: "记忆文件（memory.md）",
     searchEnabled: "网络搜索工具",
+    contextWindow: "上下文窗口（token）", contextMode: "上下文管理",
+    ctxTrim: "裁剪最旧", ctxSummarize: "LLM 摘要",
+    contextThreshold: "裁剪阈值（窗口百分比）",
+    ctxUsage: "上下文", ctxCache: "缓存",
     memoryFormat: "每行一条：- [偏好|事实|教训] 内容",
   },
   "zh-TW": {
@@ -157,6 +166,10 @@ const I18N = {
     memoryEnabled: "記憶注入", memoryMax: "每輪注入記憶條數",
     kbAsk: "使用知識庫前先詢問", memoryEditor: "記憶檔案（memory.md）",
     searchEnabled: "網路搜尋工具",
+    contextWindow: "上下文視窗（token）", contextMode: "上下文管理",
+    ctxTrim: "裁減最舊", ctxSummarize: "LLM 摘要",
+    contextThreshold: "裁減閾值（視窗百分比）",
+    ctxUsage: "上下文", ctxCache: "快取",
     memoryFormat: "每行一條：- [偏好|事實|教訓] 內容",
   },
   ja: {
@@ -195,6 +208,10 @@ const I18N = {
     memoryEnabled: "メモリ注入", memoryMax: "ターンごとのメモリ注入数",
     kbAsk: "ナレッジベース使用前に確認", memoryEditor: "メモリファイル（memory.md）",
     searchEnabled: "Web検索ツール",
+    contextWindow: "コンテキストウィンドウ（トークン）", contextMode: "コンテキスト管理",
+    ctxTrim: "最古をCut", ctxSummarize: "LLM要約",
+    contextThreshold: "Cut閾値（ウィンドウ％）",
+    ctxUsage: "コンテキスト", ctxCache: "キャッシュ",
     memoryFormat: "1行1件：- [偏好|事實|教訓] 内容",
   },
 };
@@ -557,6 +574,34 @@ function hideConvMenu() { const m = $("ctxMenu"); if (m) m.remove(); }
 function renderModelTag() {
   const p = providers.find((x) => x.id === config.provider);
   modelTag.textContent = (p ? p.name : config.provider || "custom") + " · " + (config.model || "?");
+}
+
+// renderUsage shows prompt/completion tokens and the cache hit rate in the
+// header. Cache hit rate = cached_tokens / prompt_tokens (provider-reported).
+function renderUsage(u) {
+  if (!u || !usageTag) return;
+  const prompt = u.prompt_tokens || 0;
+  const cached = u.cached_tokens || 0;
+  const completion = u.completion_tokens || 0;
+  const rate = prompt > 0 ? Math.round((cached / prompt) * 100) : 0;
+  usageTag.textContent = `${t("ctxUsage")} ${fmtNum(prompt)}+${fmtNum(completion)} · ${t("ctxCache")} ${rate}%`;
+  usageTag.title = `prompt ${prompt} (cached ${cached}) · completion ${completion}`;
+  usageTag.classList.remove("hidden");
+}
+
+// renderContext shows context-window usage after trimming decisions.
+function renderContext(c) {
+  if (!c || !usageTag) return;
+  const pct = c.window > 0 ? Math.round((c.tokens / c.window) * 100) : 0;
+  const trimNote = c.trimmed > 0 ? ` · −${c.trimmed} ${c.mode === "summarize" ? t("ctxSummarize") : t("ctxTrim")}` : "";
+  usageTag.textContent = `${t("ctxUsage")} ${fmtNum(c.tokens)}/${fmtNum(c.window)} (${pct}%)${trimNote}`;
+  usageTag.classList.remove("hidden");
+}
+
+function fmtNum(n) {
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+  if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+  return String(n);
 }
 
 // toolBlock renders one tool invocation as a collapsible block. File writes
@@ -1227,6 +1272,8 @@ async function send(opts = {}) {
             }
             changed = true;
           }
+          else if (ev.type === "usage") { renderUsage(ev.data); }
+          else if (ev.type === "context") { renderContext(ev.data); }
           else if (ev.type === "error") { shownError = true; inflight.status = "error"; inflight.text = (inflight.text || t("error")) + ev.message; changed = true; }
           else if (ev.type === "kb_ask") { kbAsk = { convId, kb: ev.data.kb, assistantId: null }; changed = true; }
           else if (ev.type === "done") { doneIds = ev; }
@@ -1556,6 +1603,9 @@ async function openSettings() {
   $("cfgMemoryMax").value = config.memory_max || 5;
   setSwitch("cfgKbAsk", !!config.kb_ask);
   setSwitch("cfgSearch", !!config.search_enabled);
+  $("cfgContextWindow").value = config.context_window || 32768;
+  $("cfgContextMode").value = config.context_mode || "trim";
+  $("cfgContextThreshold").value = config.context_threshold || 80;
   const mem = await (await fetch("/api/memory")).json();
   $("cfgMemoryEdit").value = mem.content || "";
   applyPreset($("cfgProvider").value);
@@ -1892,6 +1942,9 @@ async function saveSettings() {
     memory_max: parseInt($("cfgMemoryMax").value, 10) || 0,
     kb_ask: isSwitchOn("cfgKbAsk"),
     search_enabled: isSwitchOn("cfgSearch"),
+    context_window: parseInt($("cfgContextWindow").value, 10) || 32768,
+    context_mode: $("cfgContextMode").value || "trim",
+    context_threshold: parseInt($("cfgContextThreshold").value, 10) || 80,
   };
   const r1 = await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
   const r2 = await fetch("/api/tools", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(tools) });

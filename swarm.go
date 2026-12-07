@@ -23,7 +23,7 @@ Return ONLY a JSON array of objects with fields "id" (short slug), "title" (shor
 Task: %s`, max, task)
 
 	var sb strings.Builder
-	_, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
+	_, _, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
 		func(d string) { sb.WriteString(d) }, func(string) {})
 	if err != nil {
 		return nil, err
@@ -165,7 +165,7 @@ func runWorker(ctx context.Context, p Provider, tools []Tool, runner *toolRunner
 func rescueWorker(ctx context.Context, p Provider, sub Subtask, emit func(event)) string {
 	prompt := fmt.Sprintf("A swarm worker was assigned this subtask but got stuck. Complete it now, concisely.\nSubtask [%s] %s\n%s", sub.ID, sub.Title, sub.Description)
 	var sb strings.Builder
-	_, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
+	_, _, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
 		func(d string) {
 			sb.WriteString(d)
 			emit(event{Type: "swarm_worker_activity", Data: map[string]any{"id": sub.ID, "kind": "delta", "text": d}})
@@ -189,7 +189,7 @@ Task: %s
 %s`, task, b.String())
 
 	var sb strings.Builder
-	_, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
+	_, _, _, err := p.Stream(ctx, []Message{{Role: "user", Content: prompt}}, nil,
 		func(d string) { sb.WriteString(d); emit(event{Type: "delta", Text: d}) }, func(string) {})
 	if err != nil {
 		return "", err
