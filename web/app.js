@@ -576,25 +576,45 @@ function renderModelTag() {
   modelTag.textContent = (p ? p.name : config.provider || "custom") + " · " + (config.model || "?");
 }
 
-// renderUsage shows prompt/completion tokens and the cache hit rate in the
-// header. Cache hit rate = cached_tokens / prompt_tokens (provider-reported).
+// renderUsage / renderContext feed a single combined stats line in the header:
+// context usage %, cache hit rate, and generation speed. Both events update
+// shared state so neither overwrites the other.
+let usageState = { prompt: 0, cached: 0, completion: 0, ctxTokens: 0, ctxWindow: 0, ctxPct: 0, trimmed: 0, mode: "trim", speed: 0 };
+
 function renderUsage(u) {
-  if (!u || !usageTag) return;
-  const prompt = u.prompt_tokens || 0;
-  const cached = u.cached_tokens || 0;
-  const completion = u.completion_tokens || 0;
-  const rate = prompt > 0 ? Math.round((cached / prompt) * 100) : 0;
-  usageTag.textContent = `${t("ctxUsage")} ${fmtNum(prompt)}+${fmtNum(completion)} · ${t("ctxCache")} ${rate}%`;
-  usageTag.title = `prompt ${prompt} (cached ${cached}) · completion ${completion}`;
-  usageTag.classList.remove("hidden");
+  if (!u) return;
+  usageState.prompt = u.prompt_tokens || 0;
+  usageState.cached = u.cached_tokens || 0;
+  usageState.completion = u.completion_tokens || 0;
+  renderUsageTag();
 }
 
-// renderContext shows context-window usage after trimming decisions.
 function renderContext(c) {
-  if (!c || !usageTag) return;
-  const pct = c.window > 0 ? Math.round((c.tokens / c.window) * 100) : 0;
-  const trimNote = c.trimmed > 0 ? ` · −${c.trimmed} ${c.mode === "summarize" ? t("ctxSummarize") : t("ctxTrim")}` : "";
-  usageTag.textContent = `${t("ctxUsage")} ${fmtNum(c.tokens)}/${fmtNum(c.window)} (${pct}%)${trimNote}`;
+  if (!c) return;
+  usageState.ctxTokens = c.tokens || 0;
+  usageState.ctxWindow = c.window || 0;
+  usageState.ctxPct = c.window > 0 ? Math.round((c.tokens / c.window) * 100) : 0;
+  usageState.trimmed = c.trimmed || 0;
+  usageState.mode = c.mode || "trim";
+  renderUsageTag();
+}
+
+function renderUsageTag() {
+  if (!usageTag) return;
+  const s = usageState;
+  const parts = [];
+  if (s.ctxWindow > 0) {
+    parts.push(`${t("ctxUsage")} ${fmtNum(s.ctxTokens)}/${fmtNum(s.ctxWindow)} (${s.ctxPct}%)`);
+    if (s.trimmed > 0) parts.push(`−${s.trimmed} ${s.mode === "summarize" ? t("ctxSummarize") : t("ctxTrim")}`);
+  }
+  if (s.prompt > 0) {
+    const rate = Math.round((s.cached / s.prompt) * 100);
+    parts.push(`${t("ctxCache")} ${rate}%`);
+  }
+  if (s.speed > 0) parts.push(`${s.speed} tok/s`);
+  if (!parts.length) { usageTag.classList.add("hidden"); return; }
+  usageTag.textContent = parts.join(" · ");
+  usageTag.title = `prompt ${s.prompt} (cached ${s.cached}) · completion ${s.completion}`;
   usageTag.classList.remove("hidden");
 }
 
@@ -784,7 +804,7 @@ function renderMessages() {
   // In-flight partial exchange (record live refs for in-place streaming updates)
   live = null;
   if (inflight && activeConvId === currentConvId) {
-    live = { assistantEl: null, timelineEl: null, timelineSum: null, timelineList: null, swarmEl: null };
+    live = { assistantEl: null, statusBar: null, timelineEl: null, timelineSum: null, timelineList: null, swarmEl: null };
     if (inflight.userText) {
       const u = document.createElement("div"); u.className = "msg user";
       const ub = document.createElement("div"); ub.className = "bubble"; ub.textContent = inflight.userText;
@@ -811,10 +831,18 @@ function renderMessages() {
       live.swarmEl = det;
     }
     const msg = document.createElement("div"); msg.className = "msg assistant";
+    // Persistent status bar above the bubble: always shows running state,
+    // step count, elapsed time and generation speed — even while the body
+    // already has streamed text (the agent is still working between rounds).
+    const statusBar = document.createElement("div");
+    statusBar.className = "status-bar";
+    msg.appendChild(statusBar);
     const bubble = document.createElement("div"); bubble.className = "bubble";
     setBubbleStatus(bubble, inflight);
+    renderStatusBar(statusBar, inflight);
     msg.appendChild(bubble); messagesEl.appendChild(msg);
     live.assistantEl = bubble;
+    live.statusBar = statusBar;
   }
 
   scrollDown();
@@ -855,6 +883,23 @@ function fmtDuration(sec) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return m + "m " + s + "s";
+}
+
+// renderStatusBar keeps a persistent run-state line above the assistant
+// bubble: step count, elapsed time and generation speed (tok/s). It stays
+// visible even after the body starts streaming, so the user always sees that
+// the agent is still working and how fast it is going.
+function renderStatusBar(el, inf) {
+  if (!el || !inf) return;
+  const elapsed = inf.startedAt ? Math.floor((Date.now() - inf.startedAt) / 1000) : 0;
+  const n = (inf.steps || []).length;
+  const speed = elapsed > 0 && inf.tokensOut > 0 ? Math.round(inf.tokensOut / elapsed) : 0;
+  const parts = [t("running")];
+  if (n > 0) parts.push(n + " " + t("tool"));
+  if (elapsed > 0) parts.push(fmtDuration(elapsed));
+  if (speed > 0) parts.push(speed + " tok/s");
+  el.textContent = parts.join(" · ");
+  el.classList.remove("hidden");
 }
 
 // Swarm panel: shows phase and each worker's live activity.
@@ -1046,18 +1091,32 @@ function patchInflight() {
   scrollDown();
 }
 
-// Elapsed-time ticker: refreshes the running bubble once per second so the
-// duration counts up live even between SSE chunks.
+// Elapsed-time ticker: refreshes the running bubble + status bar once per
+// second so duration and generation speed count up live even between SSE
+// chunks. Runs for the whole task (not just before the first text), which is
+// what fixes "running but nothing shown".
 let elapsedTimer = null;
 function startElapsedTimer() {
   if (elapsedTimer) return;
   elapsedTimer = setInterval(() => {
-    if (!inflight || !live || !live.assistantEl || inflight.text) { stopElapsedTimer(); return; }
-    setBubbleStatus(live.assistantEl, inflight);
+    if (!inflight || !live) { stopElapsedTimer(); return; }
+    if (live.statusBar) renderStatusBar(live.statusBar, inflight);
+    updateSpeed();
   }, 1000);
 }
 function stopElapsedTimer() {
   if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+}
+
+// updateSpeed recomputes tokens/second from the in-flight counters and pushes
+// it into the shared header stats.
+function updateSpeed() {
+  if (!inflight || !inflight.startedAt) return;
+  const elapsed = (Date.now() - inflight.startedAt) / 1000;
+  const speed = elapsed > 0 && inflight.tokensOut > 0 ? Math.round(inflight.tokensOut / elapsed) : 0;
+  inflight.tokPerSec = speed;
+  usageState.speed = speed;
+  renderUsageTag();
 }
 
 function renderOverview() {
@@ -1194,7 +1253,7 @@ async function send(opts = {}) {
   const skill = pendingSkill;
   pendingSkill = null;
 
-  inflight = { userText: (swarm ? "/swarm " : "") + (text || "(attachment)"), text: "", thinking: "", steps: [], timeline: [], status: "running", startedAt: Date.now(), swarm: swarm ? { task: text, phase: "starting", subtasks: [], statuses: {} } : null };
+  inflight = { userText: (swarm ? "/swarm " : "") + (text || "(attachment)"), text: "", thinking: "", steps: [], timeline: [], status: "running", startedAt: Date.now(), tokensOut: 0, tokPerSec: 0, swarm: swarm ? { task: text, phase: "starting", subtasks: [], statuses: {} } : null };
   activeConvId = convId;
 
   setBusy(true);
@@ -1248,7 +1307,7 @@ async function send(opts = {}) {
             else inflight.timeline.push({ kind: "thinking", text: ev.text });
             changed = true;
           }
-          else if (ev.type === "delta") { inflight.text += ev.text; changed = true; }
+          else if (ev.type === "delta") { inflight.text += ev.text; inflight.tokensOut += Math.ceil(ev.text.length / 4); changed = true; }
           else if (ev.type === "tool_start") {
             const step = { name: ev.name, args: ev.arguments || "", result: "" };
             inflight.steps.push(step);
@@ -1297,7 +1356,7 @@ async function send(opts = {}) {
             }
             changed = true;
           }
-          else if (ev.type === "usage") { renderUsage(ev.data); }
+          else if (ev.type === "usage") { renderUsage(ev.data); if (inflight && ev.data && ev.data.completion_tokens) { inflight.tokensOut = ev.data.completion_tokens; } updateSpeed(); }
           else if (ev.type === "context") { renderContext(ev.data); }
           else if (ev.type === "error") { shownError = true; inflight.status = "error"; inflight.text = (inflight.text || t("error")) + ev.message; changed = true; }
           else if (ev.type === "kb_ask") { kbAsk = { convId, kb: ev.data.kb, assistantId: null }; changed = true; }

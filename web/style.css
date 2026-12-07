@@ -330,7 +330,9 @@ details.tool-block[open] summary::before { transform: rotate(90deg); }
   color: var(--label2);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 260px;
+  /* No height cap: show the full content and let the user scroll with the
+     mouse wheel. Very long output still scrolls rather than being cut. */
+  max-height: 70vh;
   overflow-y: auto;
 }
 
@@ -371,7 +373,7 @@ details.timeline[open] summary::before { transform: rotate(90deg); }
   word-break: break-word;
   padding: 4px 8px;
   border-left: 2px solid var(--separator);
-  max-height: 320px;
+  max-height: 70vh;
   overflow-y: auto;
 }
 
@@ -909,6 +911,18 @@ footer textarea { flex: 1; resize: none; }
 }
 .usage-tag.hidden { display: none; }
 
+/* Persistent run-state bar above the assistant bubble (steps · time · speed) */
+.status-bar {
+  font-size: var(--fs-caption);
+  color: var(--label3);
+  font-family: var(--font-mono);
+  padding: 2px 2px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-bar.hidden { display: none; }
+
 /* Modal helpers */
 .modal .spacer { flex: 1; }
 button.danger { color: var(--danger); }
@@ -1022,14 +1036,14 @@ details.swarm summary { cursor: pointer; color: var(--accent); font-size: var(--
   color: var(--label2);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 200px;
+  max-height: 70vh;
   overflow-y: auto;
   background: var(--bg2);
   border-radius: var(--radius-sm);
   padding: 6px 8px;
 }
 /* Thinking text inside swarm worker detail: auto-scroll target. */
-.swarm-detail-pre.thinking-pre { max-height: 320px; }
+.swarm-detail-pre.thinking-pre { max-height: 70vh; }
 
 .swarm-settings { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--separator); padding-top: 12px; }
 
