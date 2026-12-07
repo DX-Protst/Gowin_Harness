@@ -842,9 +842,19 @@ function setBubbleStatus(bubble, inf) {
   } else {
     bubble.classList.remove("md");
     const n = (inf.steps || []).length;
-    bubble.textContent = n > 0 ? t("running") + " · " + n : t("running");
+    const elapsed = inf.startedAt ? Math.floor((Date.now() - inf.startedAt) / 1000) : 0;
+    const base = n > 0 ? t("running") + " · " + n : t("running");
+    bubble.textContent = elapsed > 0 ? base + " · " + fmtDuration(elapsed) : base;
     bubble.classList.add("streaming");
   }
+}
+
+// fmtDuration renders seconds as "Xm Ys" (or "Xs" when under a minute).
+function fmtDuration(sec) {
+  if (sec < 60) return sec + "s";
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m + "m " + s + "s";
 }
 
 // Swarm panel: shows phase and each worker's live activity.
@@ -1036,6 +1046,20 @@ function patchInflight() {
   scrollDown();
 }
 
+// Elapsed-time ticker: refreshes the running bubble once per second so the
+// duration counts up live even between SSE chunks.
+let elapsedTimer = null;
+function startElapsedTimer() {
+  if (elapsedTimer) return;
+  elapsedTimer = setInterval(() => {
+    if (!inflight || !live || !live.assistantEl || inflight.text) { stopElapsedTimer(); return; }
+    setBubbleStatus(live.assistantEl, inflight);
+  }, 1000);
+}
+function stopElapsedTimer() {
+  if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+}
+
 function renderOverview() {
   overviewList.innerHTML = "";
   if (!conv) return;
@@ -1170,10 +1194,11 @@ async function send(opts = {}) {
   const skill = pendingSkill;
   pendingSkill = null;
 
-  inflight = { userText: (swarm ? "/swarm " : "") + (text || "(attachment)"), text: "", thinking: "", steps: [], timeline: [], status: "running", swarm: swarm ? { task: text, phase: "starting", subtasks: [], statuses: {} } : null };
+  inflight = { userText: (swarm ? "/swarm " : "") + (text || "(attachment)"), text: "", thinking: "", steps: [], timeline: [], status: "running", startedAt: Date.now(), swarm: swarm ? { task: text, phase: "starting", subtasks: [], statuses: {} } : null };
   activeConvId = convId;
 
   setBusy(true);
+  startElapsedTimer();
   render();
   let shownError = false;
   let doneIds = null;
@@ -1294,6 +1319,7 @@ async function send(opts = {}) {
     if (currentConvId === convId) patchInflight();
   } finally {
     setBusy(false);
+    stopElapsedTimer();
     inflight = null;
     activeConvId = null;
     live = null;
